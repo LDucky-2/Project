@@ -20,21 +20,21 @@ RANDOM_SEED = 42
 SVD_COMPONENTS = 100
 E5_MODEL_NAME = "intfloat/multilingual-e5-base"
 
-# ==============================================================================
-# TASK 1: LOAD & VERIFY THE CORPUS
-# ==============================================================================
-Review_Dataframe = pandas.read_excel(CORPUS_PATH, sheet_name=SHEET_NAME)
-if len(Review_Dataframe) != 3990:
-    print(f"Expected 3990 rows, found {len(Review_Dataframe)}")
+# # ==============================================================================
+# # TASK 1: LOAD & VERIFY THE CORPUS
+# # ==============================================================================
+# Review_Dataframe = pandas.read_excel(CORPUS_PATH, sheet_name=SHEET_NAME)
+# if len(Review_Dataframe) != 3990:
+#     print(f"Expected 3990 rows, found {len(Review_Dataframe)}")
     
-if Review_Dataframe["review_id"].nunique() != 3990:
-    print("Duplicate review_id values found")
+# if Review_Dataframe["review_id"].nunique() != 3990:
+#     print("Duplicate review_id values found")
     
-if Review_Dataframe["review_text"].isna().sum() != 0:
-    print("Null review_text values found")
+# if Review_Dataframe["review_text"].isna().sum() != 0:
+#     print("Null review_text values found")
 
-# Keep original review text untouched for display
-Review_Dataframe["original_text"] = Review_Dataframe["review_text"]
+# # Keep original review text untouched for display
+# Review_Dataframe["original_text"] = Review_Dataframe["review_text"]
 
 # ==============================================================================
 # TASK 2, 3 & 4: TEXT PREPROCESSING, SELECTIVE NORMALIZATION & FROZEN RULES
@@ -193,9 +193,14 @@ def convert_banglish_to_bangla_text(text: str, BANGLISH_TO_BANGLA: dict, PROTECT
     result = unicodedata.normalize("NFC", "".join(Converted_tokens))
     return re.sub(r"\s+", " ", result).strip()
 
-Review_Dataframe["cleaned_text"] = Review_Dataframe["original_text"].apply(clean_text)
-Review_Dataframe["converted_text"] = Review_Dataframe["original_text"].apply(lambda x: convert_banglish_to_bangla_text(x, BANGLISH_TO_BANGLA, PROTECTED_ENGLISH))
-Review_Dataframe.to_excel("Earbuds_reviews_cleaned_and_converted.xlsx", index=False, encoding="utf-8-sig")
+
+
+# Review_Dataframe["cleaned_text"] = Review_Dataframe["original_text"].apply(clean_text)
+# Review_Dataframe["converted_text"] = Review_Dataframe["original_text"].apply(lambda x: convert_banglish_to_bangla_text(x, BANGLISH_TO_BANGLA, PROTECTED_ENGLISH))
+# Review_Dataframe.to_excel("Earbuds_converted_and_cleaned.xlsx", index=False)
+
+
+###########################################################################################
 # # Save frozen normalization audit log (Task 4)
 # audit_records = [
 #     {"id": "ERR-01", "category": "Negation", "input_example": "charge beshikkhon thake na", "naive_error": "Inconsistent mapping across na/nah/naa/nai/nei", "frozen_rule": "Map na/nah/naa->না, nai->নাই, nei->নেই, noy/noi->নয়, ni->নি", "protected_output": "charge বেশিক্ষণ থাকে না"},
@@ -210,166 +215,194 @@ Review_Dataframe.to_excel("Earbuds_reviews_cleaned_and_converted.xlsx", index=Fa
 #     {"id": "ERR-10", "category": "Clitic Particles", "input_example": "quality ta o vlo, charge backup o sei", "naive_error": "Single-letter particles left in Latin", "frozen_rule": "Mapped standalone particles (ta->টা, o->ও, e->এ, r->আর)", "protected_output": "quality টা ও ভালো, charge backup ও সেই"}
 # ]
 # pandas.DataFrame(audit_records).to_csv("normalization_audit_log.csv", index=False, encoding="utf-8-sig")
-
+###########################################################################################
 
 # ==============================================================================
 # TASKS 5, 6, 7 & 8: BUILD ALL 4 RETRIEVAL METHODS x 2 CONDITIONS (8 CONFIGS)
 # ==============================================================================
 
-print("Loading Multilingual E5 model...")
-e5_model = SentenceTransformer(E5_MODEL_NAME)
+
+Review_Dataframe = pandas.read_excel("Earbuds_converted_and_cleaned.xlsx", sheet_name="Earbuds_converted_and_cleaned")
+
+def TF_IDF_n_gram_matrix(texts: list[str], analyzer, ngram_range, show_results: bool = False):
+    '''
+    Generates a TF-IDF matrix for the given texts using the specified analyzer and n-gram range. Basically converts the text data into a numerical representation that captures the importance of words or character sequences in the corpus.
+    '''
+    vectorizer = TfidfVectorizer(analyzer=analyzer, ngram_range=ngram_range)
+    matrix = vectorizer.fit_transform(texts)
+    if show_results:
+        print(f"Character n-gram TF-IDF matrix shape: {matrix.shape}")
+        print(list(vectorizer.get_feature_names_out()))
+        print(matrix)
+
+    return matrix, vectorizer
+
+def latent_semantic_analysis(word_matrix, n_components, random_state):
+    '''
+    Performs Latent Semantic Analysis (LSA) on the given word matrix using Truncated SVD.(Basically reduces the dimensionality of the TF-IDF matrix to capture latent semantic structures.)
+    '''
+    turncated_singular_value_decomposition = TruncatedSVD(n_components=n_components, random_state=random_state)
+    latent_semantic_analysis_matrix = normalize(turncated_singular_value_decomposition.fit_transform(word_matrix))
+    return latent_semantic_analysis_matrix, turncated_singular_value_decomposition
+
+e5_model = SentenceTransformer("./local_e5_model")
 INDEX = {}
 
-for cond, col in [("unnormalized", "cleaned_text"), ("normalized", "converted_text")]:
-    texts = Review_Dataframe[col].fillna("").tolist()
+for condition, column in [("unnormalized", "cleaned_text"), ("normalized", "converted_text")]:
+    column_text = Review_Dataframe[column].fillna("").tolist()
 
-    # Task 5: Word TF-IDF
-    word_vec = TfidfVectorizer(analyzer="word", ngram_range=(1, 2), token_pattern=r"(?u)\b\w+\b")
-    word_mat = word_vec.fit_transform(texts)
+    # Creating Word n-gram TF-IDF matrix for the selected column of text data
+    word_matrix, word_vectorizer = TF_IDF_n_gram_matrix(column_text, analyzer="word", ngram_range=(1, 2), show_results=False)
+    # Creating Character n-gram TF-IDF matrix for the same column of text data
+    character_matrix, character_vectorizer = TF_IDF_n_gram_matrix(column_text, analyzer="char_wb", ngram_range=(3, 5), show_results=False)
+    # Performing Latent Semantic Analysis (LSA) on the word matrix to reduce dimensionality and capture latent semantic structures
+    latent_semantic_analysis_matrix, turncated_singular_value_decomposition = latent_semantic_analysis(word_matrix, n_components=SVD_COMPONENTS, random_state=RANDOM_SEED)
 
-    # Task 6: Character n-gram TF-IDF
-    char_vec = TfidfVectorizer(analyzer="char_wb", ngram_range=(3, 5))
-    char_mat = char_vec.fit_transform(texts)
-
-    # Task 7: LSI (Word TF-IDF + TruncatedSVD)
-    svd = TruncatedSVD(n_components=SVD_COMPONENTS, random_state=RANDOM_SEED)
-    lsi_mat = normalize(svd.fit_transform(word_mat))
-
-    # Task 8: Frozen Multilingual E5 Embeddings
-    e5_emb = e5_model.encode(
-        [f"passage: {t}" for t in texts],
+    # The E5 model is a multilingual sentence embedding model that can encode text into dense vector representations. 
+    # It is designed to capture semantic meaning across multiple languages, making it suitable for cross-lingual tasks. 
+    # In this code, we are using the E5 model to generate embeddings for the text data in the specified column (either "cleaned_text" or "converted_text") of the Review_Dataframe.
+    # The embeddings are normalized and saved as a NumPy array for later use in retrieval tasks.
+    multilingual_E5_base = e5_model.encode(
+        [f"passage: {text}" for text in column_text],
         normalize_embeddings=True,
         show_progress_bar=True
     )
-    numpy.save(f"e5_{cond}_embeddings.npy", e5_emb)
+    numpy.save(f"Multilingual_E5_base_{condition}_embeddings.npy", multilingual_E5_base)
 
-    INDEX[cond] = {
-        "word_vec": word_vec, "word_mat": word_mat,
-        "char_vec": char_vec, "char_mat": char_mat,
-        "svd": svd, "lsi_mat": lsi_mat,
-        "e5_emb": e5_emb
+    INDEX[condition] = {
+        "word_vectorizer": word_vectorizer, "word_matrix": word_matrix,
+        "character_vectorizer": character_vectorizer, "character_matrix": character_matrix,
+        "turncated_singular_value_decomposition": turncated_singular_value_decomposition, "latent_semantic_analysis_matrix": latent_semantic_analysis_matrix,
+        "multilingual_E5_base": multilingual_E5_base
     }
-    print(f"[{cond}] Indexed {len(texts)} reviews across all 4 methods.")
+    print(f"[{condition}] Indexed {len(column_text)} reviews across all 4 methods.")
 
 # ==============================================================================
 # TASK 11: CALLABLE SEARCH FUNCTION FOR MUBASSIR'S COLAB DEMO
 # ==============================================================================
-def search_reviews(query: str, method: str = "e5", normalized: bool = True, top_k: int = 10) -> pandas.DataFrame:
+def search_reviews(query: str, method: str = "multilingual_E5_base"|"word_TF-IDF"|"character_TF-IDF"|"latent_Semantic_Analysis", normalized: bool = True, top_k: int = 10) -> pandas.DataFrame:
     """
     Search wireless earbuds reviews across 8 configurations.
-    method: 'word_tfidf', 'char_tfidf', 'lsi', or 'e5'
-    normalized: False -> unnormalized (cleaned_text), True -> normalized (converted_text)
+    - method: 'word_TF-IDF', 'character_TF-IDF', 'latent_Semantic_Analysis', or 'multilingual_E5_base'
+    - normalized: False -> unnormalized (cleaned_text), True -> normalized (converted_text)
     """
-    cond = "normalized" if normalized else "unnormalized"
-    q_proc = convert_banglish_to_bangla_text(query) if normalized else clean_text(query)
-    m = INDEX[cond]
-
-    t0 = time.perf_counter()
-    if method == "word_tfidf":
-        qv = m["word_vec"].transform([q_proc])
-        scores = cosine_similarity(qv, m["word_mat"]).flatten()
-    elif method == "char_tfidf":
-        qv = m["char_vec"].transform([q_proc])
-        scores = cosine_similarity(qv, m["char_mat"]).flatten()
-    elif method == "lsi":
-        qv = normalize(m["svd"].transform(m["word_vec"].transform([q_proc])))
-        scores = cosine_similarity(qv, m["lsi_mat"]).flatten()
-    elif method == "e5":
-        q_emb = e5_model.encode([f"query: {q_proc}"], normalize_embeddings=True)
-        scores = (q_emb @ m["e5_emb"].T).flatten()
+    condition = ""
+    processed_query = ""
+    if normalized:
+        condition = "normalized"
+        processed_query = convert_banglish_to_bangla_text(query)
     else:
-        raise ValueError(f"Unsupported method '{method}'. Choose from: word_tfidf, char_tfidf, lsi, e5.")
-    elapsed = time.perf_counter() - t0
+        condition = "unnormalized"
+        processed_query = clean_text(query)
 
-    top_idx = numpy.argsort(scores)[::-1][:top_k]
-    return pandas.DataFrame({
-        "rank": range(1, top_k + 1),
-        "review_id": Review_Dataframe.iloc[top_idx]["review_id"].values,
-        "source_type": Review_Dataframe.iloc[top_idx]["source_type"].values,
-        "rating": Review_Dataframe.iloc[top_idx]["rating"].values,
-        "original_text": Review_Dataframe.iloc[top_idx]["original_text"].values,
-        "processed_text": Review_Dataframe.iloc[top_idx]["converted_text" if normalized else "cleaned_text"].values,
-        "score": numpy.round(scores[top_idx], 6),
-        "elapsed_time": round(elapsed, 6)
-    })
+    vectorizer_and_matrix = INDEX[condition]
+    search_start_time = time.perf_counter()
 
-# ==============================================================================
-# TASK 12: BENCHMARK COMPLAINT QUERIES (BANGLA, BANGLISH, ENGLISH)
-# ==============================================================================
-queries_data = [
-    {"intent_id": "INT-01", "intent": "Short battery backup", "query_id": "Q01_bn", "lang": "Bangla", "query_text": "চার্জ বেশিক্ষণ থাকে না"},
-    {"intent_id": "INT-01", "intent": "Short battery backup", "query_id": "Q01_bl", "lang": "Banglish", "query_text": "charge beshikkhon thake na"},
-    {"intent_id": "INT-01", "intent": "Short battery backup", "query_id": "Q01_en", "lang": "English", "query_text": "battery backup is very short"},
+    if method == "word_TF-IDF":
+        vectorized_query = vectorizer_and_matrix["word_vectorizer"].transform([processed_query])
+        scores = cosine_similarity(vectorized_query, vectorizer_and_matrix["word_matrix"]).flatten()
+    elif method == "character_TF-IDF":
+        vectorized_query = vectorizer_and_matrix["character_vectorizer"].transform([processed_query])
+        scores = cosine_similarity(vectorized_query, vectorizer_and_matrix["character_matrix"]).flatten()
+    elif method == "latent_Semantic_Analysis":
+        LSA_TruncatedSVD_query = normalize(vectorizer_and_matrix["turncated_singular_value_decomposition"].transform(vectorizer_and_matrix["word_vectorizer"].transform([processed_query])))
+        scores = cosine_similarity(LSA_TruncatedSVD_query, vectorizer_and_matrix["latent_semantic_analysis_matrix"]).flatten()
+    elif method == "multilingual_E5_base":
+        E5_embedded_query = e5_model.encode([f"query: {processed_query}"], normalize_embeddings=True)
+        scores = (E5_embedded_query @ vectorizer_and_matrix["multilingual_E5_base"].T).flatten()
+    else:
+        raise ValueError(f"Unsupported method '{method}'. Choose from: word_TF-IDF, character_TF-IDF, latent_Semantic_Analysis, multilingual_E5_base.")
+    time_elapsed = time.perf_counter() - search_start_time
 
-    {"intent_id": "INT-02", "intent": "One side not working", "query_id": "Q02_bn", "lang": "Bangla", "query_text": "এক পাশের ইয়ারবাড কাজ করে না"},
-    {"intent_id": "INT-02", "intent": "One side not working", "query_id": "Q02_bl", "lang": "Banglish", "query_text": "ek side er earbud kaj kore na"},
-    {"intent_id": "INT-02", "intent": "One side not working", "query_id": "Q02_en", "lang": "English", "query_text": "one side earbud not working"},
+    # top_idx = numpy.argsort(scores)[::-1][:top_k]
+    # return pandas.DataFrame({
+    #     "rank": range(1, top_k + 1),
+    #     "review_id": Review_Dataframe.iloc[top_idx]["review_id"].values,
+    #     "source_type": Review_Dataframe.iloc[top_idx]["source_type"].values,
+    #     "rating": Review_Dataframe.iloc[top_idx]["rating"].values,
+    #     "original_text": Review_Dataframe.iloc[top_idx]["original_text"].values,
+    #     "processed_text": Review_Dataframe.iloc[top_idx]["converted_text" if normalized else "cleaned_text"].values,
+    #     "score": numpy.round(scores[top_idx], 6),
+    #     "elapsed_time": round(time_elapsed, 6)
+    # })
 
-    {"intent_id": "INT-03", "intent": "Bad microphone / call noise", "query_id": "Q03_bn", "lang": "Bangla", "query_text": "কথা বলার সময় মাইকে নয়েজ আসে"},
-    {"intent_id": "INT-03", "intent": "Bad microphone / call noise", "query_id": "Q03_bl", "lang": "Banglish", "query_text": "call e kotha bolar somoy mic e noise ashe"},
-    {"intent_id": "INT-03", "intent": "Bad microphone / call noise", "query_id": "Q03_en", "lang": "English", "query_text": "microphone quality is bad during calls"},
+# # ==============================================================================
+# # TASK 12: BENCHMARK COMPLAINT QUERIES (BANGLA, BANGLISH, ENGLISH)
+# # ==============================================================================
+# queries_data = [
+#     {"intent_id": "INT-01", "intent": "Short battery backup", "query_id": "Q01_bn", "lang": "Bangla", "query_text": "চার্জ বেশিক্ষণ থাকে না"},
+#     {"intent_id": "INT-01", "intent": "Short battery backup", "query_id": "Q01_bl", "lang": "Banglish", "query_text": "charge beshikkhon thake na"},
+#     {"intent_id": "INT-01", "intent": "Short battery backup", "query_id": "Q01_en", "lang": "English", "query_text": "battery backup is very short"},
 
-    {"intent_id": "INT-04", "intent": "Ear pain / uncomfortable fit", "query_id": "Q04_bn", "lang": "Bangla", "query_text": "কানে লাগালে ব্যথা করে"},
-    {"intent_id": "INT-04", "intent": "Ear pain / uncomfortable fit", "query_id": "Q04_bl", "lang": "Banglish", "query_text": "kane lagale byatha kore"},
-    {"intent_id": "INT-04", "intent": "Ear pain / uncomfortable fit", "query_id": "Q04_en", "lang": "English", "query_text": "hurts my ear after wearing"},
+#     {"intent_id": "INT-02", "intent": "One side not working", "query_id": "Q02_bn", "lang": "Bangla", "query_text": "এক পাশের ইয়ারবাড কাজ করে না"},
+#     {"intent_id": "INT-02", "intent": "One side not working", "query_id": "Q02_bl", "lang": "Banglish", "query_text": "ek side er earbud kaj kore na"},
+#     {"intent_id": "INT-02", "intent": "One side not working", "query_id": "Q02_en", "lang": "English", "query_text": "one side earbud not working"},
 
-    {"intent_id": "INT-05", "intent": "Fake / copy product", "query_id": "Q05_bn", "lang": "Bangla", "query_text": "অরিজিনাল না কপি প্রোডাক্ট দিয়েছে"},
-    {"intent_id": "INT-05", "intent": "Fake / copy product", "query_id": "Q05_bl", "lang": "Banglish", "query_text": "original na copy product dise"},
-    {"intent_id": "INT-05", "intent": "Fake / copy product", "query_id": "Q05_en", "lang": "English", "query_text": "fake copy product not authentic"},
+#     {"intent_id": "INT-03", "intent": "Bad microphone / call noise", "query_id": "Q03_bn", "lang": "Bangla", "query_text": "কথা বলার সময় মাইকে নয়েজ আসে"},
+#     {"intent_id": "INT-03", "intent": "Bad microphone / call noise", "query_id": "Q03_bl", "lang": "Banglish", "query_text": "call e kotha bolar somoy mic e noise ashe"},
+#     {"intent_id": "INT-03", "intent": "Bad microphone / call noise", "query_id": "Q03_en", "lang": "English", "query_text": "microphone quality is bad during calls"},
 
-    {"intent_id": "INT-06", "intent": "Bluetooth disconnect / pairing issue", "query_id": "Q06_bn", "lang": "Bangla", "query_text": "ব্লুটুথ কানেক্ট হয় না বারবার ডিসকানেক্ট হয়"},
-    {"intent_id": "INT-06", "intent": "Bluetooth disconnect / pairing issue", "query_id": "Q06_bl", "lang": "Banglish", "query_text": "bluetooth connect hoy na disconnect hoye jay"},
-    {"intent_id": "INT-06", "intent": "Bluetooth disconnect / pairing issue", "query_id": "Q06_en", "lang": "English", "query_text": "bluetooth connection keeps disconnecting"},
+#     {"intent_id": "INT-04", "intent": "Ear pain / uncomfortable fit", "query_id": "Q04_bn", "lang": "Bangla", "query_text": "কানে লাগালে ব্যথা করে"},
+#     {"intent_id": "INT-04", "intent": "Ear pain / uncomfortable fit", "query_id": "Q04_bl", "lang": "Banglish", "query_text": "kane lagale byatha kore"},
+#     {"intent_id": "INT-04", "intent": "Ear pain / uncomfortable fit", "query_id": "Q04_en", "lang": "English", "query_text": "hurts my ear after wearing"},
 
-    {"intent_id": "INT-07", "intent": "Damaged / broken box or item", "query_id": "Q07_bn", "lang": "Bangla", "query_text": "ভাঙা বা নষ্ট প্রোডাক্ট পাঠিয়েছে"},
-    {"intent_id": "INT-07", "intent": "Damaged / broken box or item", "query_id": "Q07_bl", "lang": "Banglish", "query_text": "vanga ba nosto product pathaise"},
-    {"intent_id": "INT-07", "intent": "Damaged / broken box or item", "query_id": "Q07_en", "lang": "English", "query_text": "received damaged or broken product"},
+#     {"intent_id": "INT-05", "intent": "Fake / copy product", "query_id": "Q05_bn", "lang": "Bangla", "query_text": "অরিজিনাল না কপি প্রোডাক্ট দিয়েছে"},
+#     {"intent_id": "INT-05", "intent": "Fake / copy product", "query_id": "Q05_bl", "lang": "Banglish", "query_text": "original na copy product dise"},
+#     {"intent_id": "INT-05", "intent": "Fake / copy product", "query_id": "Q05_en", "lang": "English", "query_text": "fake copy product not authentic"},
 
-    {"intent_id": "INT-08", "intent": "Low sound / bad bass quality", "query_id": "Q08_bn", "lang": "Bangla", "query_text": "সাউন্ড খুব কম আর বেস একদমই ভালো না"},
-    {"intent_id": "INT-08", "intent": "Low sound / bad bass quality", "query_id": "Q08_bl", "lang": "Banglish", "query_text": "sound khub kom ar bass ekdom valo na"},
-    {"intent_id": "INT-08", "intent": "Low sound / bad bass quality", "query_id": "Q08_en", "lang": "English", "query_text": "sound volume is very low and poor bass"}
-]
-queries_df = pandas.DataFrame(queries_data)
-queries_df.to_csv("complaint_queries_benchmark.csv", index=False, encoding="utf-8-sig")
+#     {"intent_id": "INT-06", "intent": "Bluetooth disconnect / pairing issue", "query_id": "Q06_bn", "lang": "Bangla", "query_text": "ব্লুটুথ কানেক্ট হয় না বারবার ডিসকানেক্ট হয়"},
+#     {"intent_id": "INT-06", "intent": "Bluetooth disconnect / pairing issue", "query_id": "Q06_bl", "lang": "Banglish", "query_text": "bluetooth connect hoy na disconnect hoye jay"},
+#     {"intent_id": "INT-06", "intent": "Bluetooth disconnect / pairing issue", "query_id": "Q06_en", "lang": "English", "query_text": "bluetooth connection keeps disconnecting"},
 
-# ==============================================================================
-# TASK 9 & TASK 10: EXPORT 8-CONFIG RANKINGS & REPRODUCIBILITY CONFIG
-# ==============================================================================
-all_rankings = []
-for _, qrow in queries_df.iterrows():
-    for method in ["word_tfidf", "char_tfidf", "lsi", "e5"]:
-        for norm_flag in [False, True]:
-            res = search_reviews(qrow["query_text"], method=method, normalized=norm_flag, top_k=10)
-            res["query_id"] = qrow["query_id"]
-            res["method"] = method
-            res["text_condition"] = "normalized" if norm_flag else "unnormalized"
-            all_rankings.append(
-                res[["query_id", "method", "text_condition", "rank", "review_id", "score", "elapsed_time"]]
-            )
+#     {"intent_id": "INT-07", "intent": "Damaged / broken box or item", "query_id": "Q07_bn", "lang": "Bangla", "query_text": "ভাঙা বা নষ্ট প্রোডাক্ট পাঠিয়েছে"},
+#     {"intent_id": "INT-07", "intent": "Damaged / broken box or item", "query_id": "Q07_bl", "lang": "Banglish", "query_text": "vanga ba nosto product pathaise"},
+#     {"intent_id": "INT-07", "intent": "Damaged / broken box or item", "query_id": "Q07_en", "lang": "English", "query_text": "received damaged or broken product"},
 
-final_rankings_df = pandas.concat(all_rankings, ignore_index=True)
-final_rankings_df.to_csv("final_8config_rankings.csv", index=False, encoding="utf-8-sig")
+#     {"intent_id": "INT-08", "intent": "Low sound / bad bass quality", "query_id": "Q08_bn", "lang": "Bangla", "query_text": "সাউন্ড খুব কম আর বেস একদমই ভালো না"},
+#     {"intent_id": "INT-08", "intent": "Low sound / bad bass quality", "query_id": "Q08_bl", "lang": "Banglish", "query_text": "sound khub kom ar bass ekdom valo na"},
+#     {"intent_id": "INT-08", "intent": "Low sound / bad bass quality", "query_id": "Q08_en", "lang": "English", "query_text": "sound volume is very low and poor bass"}
+# ]
+# queries_df = pandas.DataFrame(queries_data)
+# queries_df.to_csv("complaint_queries_benchmark.csv", index=False, encoding="utf-8-sig")
 
-config = {
-    "project": "CSE417 Bangla-Banglish Product Complaint Retrieval",
-    "author": "Yeahia Ibne Rafiq (2431059)",
-    "corpus_file": CORPUS_PATH,
-    "corpus_rows": int(len(df)),
-    "source_split": df["source_type"].value_counts().to_dict(),
-    "random_seed": RANDOM_SEED,
-    "library_versions": {
-        "pandas": pandas.__version__,
-        "numpy": numpy.__version__,
-        "scikit_learn": sklearn.__version__
-    },
-    "models": {
-        "word_tfidf": {"analyzer": "word", "ngram_range": [1, 2], "token_pattern": "(?u)\\b\\w+\\b"},
-        "char_tfidf": {"analyzer": "char_wb", "ngram_range": [3, 5]},
-        "lsi": {"base": "word_tfidf", "n_components": SVD_COMPONENTS, "random_state": RANDOM_SEED, "l2_normalized": True},
-        "multilingual_e5": {"checkpoint": E5_MODEL_NAME, "passage_prefix": "passage: ", "query_prefix": "query: ", "normalize_embeddings": True}
-    }
-}
-with open("reproducibility_config.json", "w", encoding="utf-8") as f:
-    json.dump(config, f, indent=2, ensure_ascii=False)
+# # ==============================================================================
+# # TASK 9 & TASK 10: EXPORT 8-CONFIG RANKINGS & REPRODUCIBILITY CONFIG
+# # ==============================================================================
+# all_rankings = []
+# for _, qrow in queries_df.iterrows():
+#     for method in ["word_tfidf", "char_tfidf", "lsi", "e5"]:
+#         for norm_flag in [False, True]:
+#             res = search_reviews(qrow["query_text"], method=method, normalized=norm_flag, top_k=10)
+#             res["query_id"] = qrow["query_id"]
+#             res["method"] = method
+#             res["text_condition"] = "normalized" if norm_flag else "unnormalized"
+#             all_rankings.append(
+#                 res[["query_id", "method", "text_condition", "rank", "review_id", "score", "elapsed_time"]]
+#             )
 
-print("Pipeline complete! Exported all CSV, NPY, and JSON deliverables.")
+# final_rankings_df = pandas.concat(all_rankings, ignore_index=True)
+# final_rankings_df.to_csv("final_8config_rankings.csv", index=False, encoding="utf-8-sig")
+
+# config = {
+#     "project": "CSE417 Bangla-Banglish Product Complaint Retrieval",
+#     "author": "Yeahia Ibne Rafiq (2431059)",
+#     "corpus_file": CORPUS_PATH,
+#     "corpus_rows": int(len(df)),
+#     "source_split": df["source_type"].value_counts().to_dict(),
+#     "random_seed": RANDOM_SEED,
+#     "library_versions": {
+#         "pandas": pandas.__version__,
+#         "numpy": numpy.__version__,
+#         "scikit_learn": sklearn.__version__
+#     },
+#     "models": {
+#         "word_tfidf": {"analyzer": "word", "ngram_range": [1, 2], "token_pattern": "(?u)\\b\\w+\\b"},
+#         "char_tfidf": {"analyzer": "char_wb", "ngram_range": [3, 5]},
+#         "lsi": {"base": "word_tfidf", "n_components": SVD_COMPONENTS, "random_state": RANDOM_SEED, "l2_normalized": True},
+#         "multilingual_e5": {"checkpoint": E5_MODEL_NAME, "passage_prefix": "passage: ", "query_prefix": "query: ", "normalize_embeddings": True}
+#     }
+# }
+# with open("reproducibility_config.json", "w", encoding="utf-8") as f:
+#     json.dump(config, f, indent=2, ensure_ascii=False)
+
+# print("Pipeline complete! Exported all CSV, NPY, and JSON deliverables.")
