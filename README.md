@@ -9,8 +9,8 @@ Follow the steps below to set up the environment, download the required model we
 Create an isolated Python environment and install all required packages listed in `requirements.txt`.
 
 ## Windows
-python -m venv venv
-.\venv\Scripts\activate
-pip install --upgrade pip
-pip install -r requirements.txt
+- python -m venv venv
+- .\venv\Scripts\activate
+- pip install --upgrade pip
+- pip install -r requirements.txt
 
