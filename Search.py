@@ -303,23 +303,23 @@ def main():
     ##############################################################################################################################################################################
     '''Comment out'''
 
-    # Review_Dataframe = pandas.read_excel(CORPUS_PATH, sheet_name=SHEET_NAME)
-    # if len(Review_Dataframe) != 3990:
-    #     print(f"Expected 3990 rows, found {len(Review_Dataframe)}")
+    Review_Dataframe = pandas.read_excel(CORPUS_PATH, sheet_name=SHEET_NAME)
+    if len(Review_Dataframe) != 3990:
+        print(f"Expected 3990 rows, found {len(Review_Dataframe)}")
         
-    # if Review_Dataframe["review_id"].nunique() != 3990:
-    #     print("Duplicate review_id values found")
+    if Review_Dataframe["review_id"].nunique() != 3990:
+        print("Duplicate review_id values found")
         
-    # if Review_Dataframe["review_text"].isna().sum() != 0:
-    #     print("Null review_text values found")
+    if Review_Dataframe["review_text"].isna().sum() != 0:
+        print("Null review_text values found")
 
-    # # Keep original review text untouched for display
-    # Review_Dataframe["original_text"] = Review_Dataframe["review_text"]
+    # Keep original review text untouched for display
+    Review_Dataframe["original_text"] = Review_Dataframe["review_text"]
 
-    # Review_Dataframe["cleaned_text"] = Review_Dataframe["original_text"].apply(clean_text)
-    # Review_Dataframe["converted_text"] = Review_Dataframe["original_text"].apply(lambda x: convert_banglish_to_bangla_text(x, BANGLISH_TO_BANGLA, PROTECTED_ENGLISH))
+    Review_Dataframe["cleaned_text"] = Review_Dataframe["original_text"].apply(clean_text)
+    Review_Dataframe["converted_text"] = Review_Dataframe["original_text"].apply(lambda x: convert_banglish_to_bangla_text(x, BANGLISH_TO_BANGLA, PROTECTED_ENGLISH))
 
-    # Review_Dataframe.to_excel("Earbuds_converted_and_cleaned.xlsx", sheet_name="Earbuds_converted_and_cleaned", index=False)
+    Review_Dataframe.to_excel("Earbuds_converted_and_cleaned.xlsx", sheet_name="Earbuds_converted_and_cleaned", index=False)
     ##############################################################################################################################################################################
     Review_Dataframe = pandas.read_excel("Earbuds_converted_and_cleaned.xlsx", sheet_name="Earbuds_converted_and_cleaned")
 
@@ -328,47 +328,47 @@ def main():
 
     ##############################################################################################################################################################################
     '''Comment out'''
-    
-    # for condition, column in [("unnormalized", "cleaned_text"), ("normalized", "converted_text")]:
-    #     column_text = Review_Dataframe[column].fillna("").tolist()
 
-    #     # Creating Word n-gram TF-IDF matrix for the selected column of text data
-    #     word_matrix, word_vectorizer = TF_IDF_n_gram_matrix(
-    #         column_text, analyzer="word", ngram_range=(1, 2), show_results=False
-    #     )
+    for condition, column in [("unnormalized", "cleaned_text"), ("normalized", "converted_text")]:
+        column_text = Review_Dataframe[column].fillna("").tolist()
 
-    #     # Creating Character n-gram TF-IDF matrix for the same column of text data
-    #     character_matrix, character_vectorizer = TF_IDF_n_gram_matrix(
-    #         column_text, analyzer="char_wb", ngram_range=(3, 5), show_results=False
-    #     )
+        # Creating Word n-gram TF-IDF matrix for the selected column of text data
+        word_matrix, word_vectorizer = TF_IDF_n_gram_matrix(
+            column_text, analyzer="word", ngram_range=(1, 2), show_results=False
+        )
 
-    #     # Performing Latent Semantic Analysis (LSA) on the word matrix to reduce dimensionality and capture latent semantic structures
-    #     latent_semantic_analysis_matrix, turncated_singular_value_decomposition = latent_semantic_analysis(
-    #         word_matrix, n_components=SVD_COMPONENTS, random_state=RANDOM_SEED
-    #     )
+        # Creating Character n-gram TF-IDF matrix for the same column of text data
+        character_matrix, character_vectorizer = TF_IDF_n_gram_matrix(
+            column_text, analyzer="char_wb", ngram_range=(3, 5), show_results=False
+        )
 
-    #     # The E5 model is a multilingual sentence embedding model that can encode text into dense vector representations. 
-    #     # It is designed to capture semantic meaning across multiple languages, making it suitable for cross-lingual tasks. 
-    #     # In this code, we are using the E5 model to generate embeddings for the text data in the specified column (either "cleaned_text" or "converted_text") of the Review_Dataframe.
-    #     # The embeddings are normalized and saved as a NumPy array for later use in retrieval tasks.
-    #     multilingual_E5_base_embeddings = e5_model.encode(
-    #         [f"passage: {text}" for text in column_text],
-    #         normalize_embeddings=True,
-    #         show_progress_bar=True
-    #     )
+        # Performing Latent Semantic Analysis (LSA) on the word matrix to reduce dimensionality and capture latent semantic structures
+        latent_semantic_analysis_matrix, turncated_singular_value_decomposition = latent_semantic_analysis(
+            word_matrix, n_components=SVD_COMPONENTS, random_state=RANDOM_SEED
+        )
 
-    #     INDEX[condition] = {
-    #         "word_vectorizer": word_vectorizer,
-    #         "word_matrix": word_matrix,
-    #         "character_vectorizer": character_vectorizer,
-    #         "character_matrix": character_matrix,
-    #         "turncated_singular_value_decomposition": turncated_singular_value_decomposition,
-    #         "latent_semantic_analysis_matrix": latent_semantic_analysis_matrix,
-    #         "multilingual_E5_base": multilingual_E5_base_embeddings,
-    #     }
+        # The E5 model is a multilingual sentence embedding model that can encode text into dense vector representations. 
+        # It is designed to capture semantic meaning across multiple languages, making it suitable for cross-lingual tasks. 
+        # In this code, we are using the E5 model to generate embeddings for the text data in the specified column (either "cleaned_text" or "converted_text") of the Review_Dataframe.
+        # The embeddings are normalized and saved as a NumPy array for later use in retrieval tasks.
+        multilingual_E5_base_embeddings = e5_model.encode(
+            [f"passage: {text}" for text in column_text],
+            normalize_embeddings=True,
+            show_progress_bar=True
+        )
 
-    # # Save the entire INDEX dictionary (all 4 methods × 2 conditions) to a single file
-    # joblib.dump(INDEX, "retrieval_index.joblib", compress=3)
+        INDEX[condition] = {
+            "word_vectorizer": word_vectorizer,
+            "word_matrix": word_matrix,
+            "character_vectorizer": character_vectorizer,
+            "character_matrix": character_matrix,
+            "turncated_singular_value_decomposition": turncated_singular_value_decomposition,
+            "latent_semantic_analysis_matrix": latent_semantic_analysis_matrix,
+            "multilingual_E5_base": multilingual_E5_base_embeddings,
+        }
+
+    # Save the entire INDEX dictionary (all 4 methods × 2 conditions) to a single file
+    joblib.dump(INDEX, "retrieval_index.joblib", compress=3)
     ##############################################################################################################################################################################
 
     # loads the INDEX dictionary
