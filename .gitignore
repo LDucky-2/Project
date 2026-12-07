@@ -1,0 +1,6 @@
+__pycache__
+.venv
+.vscode
+local_e5_model
+Earbuds_converted_and_cleaned.xlsx
+retrieval_index.joblib
