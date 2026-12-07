@@ -1,4 +1,15 @@
-Follow the instructions - 
-    - First create an environment and install the dependencies mentioned in requirements.txt
-    - run the E5_model_downloader.py that should download the model locally
-    - run the dammn thing
+# Project Setup & Execution Guide
+
+Follow the steps below to set up the environment, download the required model weights, and run the retrieval pipeline.
+
+---
+
+## 1. Create a Virtual Environment & Install Dependencies
+
+Create an isolated Python environment and install all required packages listed in `requirements.txt`.
+
+## Windows
+python -m venv venv
+.\venv\Scripts\activate
+pip install --upgrade pip
+pip install -r requirements.txt
