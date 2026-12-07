@@ -22,7 +22,7 @@ CORPUS_PATH = "Earbuds_working_corpus.xlsx"
 SHEET_NAME = "Earbuds_working_corpus"
 RANDOM_SEED = 42
 SVD_COMPONENTS = 100
-E5_MODEL_NAME = "intfloat/multilingual-e5-base"
+E5_MODEL_NAME = "intfloat/multilingual-e5-small"
 
 # SELECTIVE NORMALIZATION & FROZEN RULES
 PROTECTED_ENGLISH = {
@@ -243,32 +243,27 @@ def search_reviews(Review_Dataframe, INDEX, e5_model, query: str, method, number
         raise ValueError(f"Unsupported method '{method}'. Choose from: word_TF-IDF, character_TF-IDF, latent_Semantic_Analysis, multilingual_E5_small.")
     time_elapsed = time.perf_counter() - search_start_time
 
-    search_query_results_index = numpy.argsort(scores)[::-1][:number_of_results]
+    # Keep only indices with strictly positive scores (> 0), sorted descending
+    sorted_indices = numpy.argsort(scores)[::-1]
+    positive_indices = [idx for idx in sorted_indices if scores[idx] > 0][:number_of_results]
 
-    # Edge case: If max score is <= 0 (no lexical match found)
-    if numpy.max(scores) <= 0:
-        return pandas.DataFrame({
-            "rank": [1],
-            "review_id": ["N/A"],
-            "source_type": ["N/A"],
-            "rating": [None],
-            "original_text": ["No match found"],
-            "processed_text": ["No match found"],
-            "score": [0.0],
-            "elapsed_time": [round(time_elapsed, 6)]
-        })
+    # Return an empty DataFrame with expected columns if no positive matches exist
+    if len(positive_indices) == 0:
+        return pandas.DataFrame(columns=[
+            "rank", "review_id", "source_type", "rating",
+            "original_text", "processed_text", "score", "elapsed_time"
+        ])
 
-    search_query_results_index = numpy.argsort(scores)[::-1][:number_of_results]
     return pandas.DataFrame(
         {
-        "rank": range(1, number_of_results + 1),
-        "review_id": Review_Dataframe.iloc[search_query_results_index]["review_id"].values,
-        "source_type": Review_Dataframe.iloc[search_query_results_index]["source_type"].values,
-        "rating": Review_Dataframe.iloc[search_query_results_index]["rating"].values,
-        "original_text": Review_Dataframe.iloc[search_query_results_index]["original_text"].values,
-        "processed_text": Review_Dataframe.iloc[search_query_results_index]["converted_text" if normalized else "cleaned_text"].values,
-        "score": numpy.round(scores[search_query_results_index], 6),
-        "elapsed_time": round(time_elapsed, 6)
+            "rank": range(1, len(positive_indices) + 1),
+            "review_id": Review_Dataframe.iloc[positive_indices]["review_id"].values,
+            "source_type": Review_Dataframe.iloc[positive_indices]["source_type"].values,
+            "rating": Review_Dataframe.iloc[positive_indices]["rating"].values,
+            "original_text": Review_Dataframe.iloc[positive_indices]["original_text"].values,
+            "processed_text": Review_Dataframe.iloc[positive_indices]["converted_text" if normalized else "cleaned_text"].values,
+            "score": numpy.round(scores[positive_indices], 6),
+            "elapsed_time": round(time_elapsed, 6)
         }
     )
 
