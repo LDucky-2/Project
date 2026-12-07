@@ -5,11 +5,15 @@ import unicodedata
 import numpy
 import pandas
 import sklearn
+import numpy as np
+import joblib
 from sklearn.decomposition import TruncatedSVD
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 from sklearn.preprocessing import normalize
 from sentence_transformers import SentenceTransformer
+
+from Benchmark_queries import queries_data
 
 # ==============================================================================
 # CONFIGURATION & CONSTANTS
@@ -20,25 +24,7 @@ RANDOM_SEED = 42
 SVD_COMPONENTS = 100
 E5_MODEL_NAME = "intfloat/multilingual-e5-base"
 
-# # ==============================================================================
-# # TASK 1: LOAD & VERIFY THE CORPUS
-# # ==============================================================================
-# Review_Dataframe = pandas.read_excel(CORPUS_PATH, sheet_name=SHEET_NAME)
-# if len(Review_Dataframe) != 3990:
-#     print(f"Expected 3990 rows, found {len(Review_Dataframe)}")
-    
-# if Review_Dataframe["review_id"].nunique() != 3990:
-#     print("Duplicate review_id values found")
-    
-# if Review_Dataframe["review_text"].isna().sum() != 0:
-#     print("Null review_text values found")
-
-# # Keep original review text untouched for display
-# Review_Dataframe["original_text"] = Review_Dataframe["review_text"]
-
-# ==============================================================================
-# TASK 2, 3 & 4: TEXT PREPROCESSING, SELECTIVE NORMALIZATION & FROZEN RULES
-# ==============================================================================
+# SELECTIVE NORMALIZATION & FROZEN RULES
 PROTECTED_ENGLISH = {
     'the', 'is', 'it', 'and', 'i', 'a', 'but', 'very', 'this', 'for', 'to', 'you', 'in', 'not',
     'was', 'best', 'use', 'all', 'so', 'great', 'with', 'of', 'can', 'as', 'fast', 'also',
@@ -194,36 +180,6 @@ def convert_banglish_to_bangla_text(text: str, BANGLISH_TO_BANGLA: dict, PROTECT
     return re.sub(r"\s+", " ", result).strip()
 
 
-
-# Review_Dataframe["cleaned_text"] = Review_Dataframe["original_text"].apply(clean_text)
-# Review_Dataframe["converted_text"] = Review_Dataframe["original_text"].apply(lambda x: convert_banglish_to_bangla_text(x, BANGLISH_TO_BANGLA, PROTECTED_ENGLISH))
-# Review_Dataframe.to_excel("Earbuds_converted_and_cleaned.xlsx", index=False)
-
-
-###########################################################################################
-# # Save frozen normalization audit log (Task 4)
-# audit_records = [
-#     {"id": "ERR-01", "category": "Negation", "input_example": "charge beshikkhon thake na", "naive_error": "Inconsistent mapping across na/nah/naa/nai/nei", "frozen_rule": "Map na/nah/naa->না, nai->নাই, nei->নেই, noy/noi->নয়, ni->নি", "protected_output": "charge বেশিক্ষণ থাকে না"},
-#     {"id": "ERR-02", "category": "Negation (Compound)", "input_example": "proper chrg hocce na. 15 theka chrg uthttese na", "naive_error": "OOV verb stems left in Latin broke negation bigrams", "frozen_rule": "Added verb stems (hocce->হচ্ছে, uthttese->উঠতেছে, thake->থাকে, chole->চলে)", "protected_output": "proper চার্জ হচ্ছে না. 15 থেকে চার্জ উঠতেছে না"},
-#     {"id": "ERR-03", "category": "Negation (English)", "input_example": "not good চার্জ মাএ ৫-৬ ঘন্টা চলে", "naive_error": "Phonetic converter turned English 'not' into 'নত'", "frozen_rule": "Added not, no, don, doesn, didn to PROTECTED_ENGLISH", "protected_output": "not good চার্জ মাএ ৫-৬ ঘন্টা চলে"},
-#     {"id": "ERR-04", "category": "Technical Term", "input_example": "anc, tws, mic, bass, latency, bluetooth", "naive_error": "Phonetic mapping mangled audio jargon", "frozen_rule": "Protected earbuds & audio domain vocabulary in PROTECTED_ENGLISH", "protected_output": "anc, tws, mic, bass, latency, bluetooth"},
-#     {"id": "ERR-05", "category": "Device Nouns", "input_example": "airpods, earbuds, buds, airbuds, headphone", "naive_error": "Phonetic mapping mangled hardware nouns", "frozen_rule": "Protected singular/plural hardware variants in PROTECTED_ENGLISH", "protected_output": "airpods, earbuds, buds, airbuds, headphone"},
-#     {"id": "ERR-06", "category": "Brand / Seller Name", "input_example": "oraimo, baseus, defy, kfg, motion view, daraz", "naive_error": "Phonetic mapping distorted brand names", "frozen_rule": "Protected all corpus brand & platform names in PROTECTED_ENGLISH", "protected_output": "oraimo, baseus, defy, kfg, motion view, daraz"},
-#     {"id": "ERR-07", "category": "Pure English Text", "input_example": "playtime very short. maximum two hours", "naive_error": "Sentence-level transliteration produced gibberish", "frozen_rule": "Word-level selective lookup keeps English tokens untouched", "protected_output": "playtime very short. maximum two hours"},
-#     {"id": "ERR-08", "category": "Spelling Variants", "input_example": "chrg/crg, vlo/valo/bhalo, onk/onek", "naive_error": "Variant spellings split TF-IDF term frequency", "frozen_rule": "Collapsed spelling variants into canonical Bangla lemmas", "protected_output": "চার্জ, ভালো, অনেক"},
-#     {"id": "ERR-09", "category": "Homograph ('kan'/'can')", "input_example": "kane byatha kore vs sob nite can", "naive_error": "Ambiguous Latin 'kan' vs English modal 'can'", "frozen_rule": "Kept 'can' in PROTECTED_ENGLISH; mapped kan->কান, kane->কানে", "protected_output": "কানে ব্যথা করে"},
-#     {"id": "ERR-10", "category": "Clitic Particles", "input_example": "quality ta o vlo, charge backup o sei", "naive_error": "Single-letter particles left in Latin", "frozen_rule": "Mapped standalone particles (ta->টা, o->ও, e->এ, r->আর)", "protected_output": "quality টা ও ভালো, charge backup ও সেই"}
-# ]
-# pandas.DataFrame(audit_records).to_csv("normalization_audit_log.csv", index=False, encoding="utf-8-sig")
-###########################################################################################
-
-# ==============================================================================
-# TASKS 5, 6, 7 & 8: BUILD ALL 4 RETRIEVAL METHODS x 2 CONDITIONS (8 CONFIGS)
-# ==============================================================================
-
-
-Review_Dataframe = pandas.read_excel("Earbuds_converted_and_cleaned.xlsx", sheet_name="Earbuds_converted_and_cleaned")
-
 def TF_IDF_n_gram_matrix(texts: list[str], analyzer, ngram_range, show_results: bool = False):
     '''
     Generates a TF-IDF matrix for the given texts using the specified analyzer and n-gram range. Basically converts the text data into a numerical representation that captures the importance of words or character sequences in the corpus.
@@ -245,42 +201,8 @@ def latent_semantic_analysis(word_matrix, n_components, random_state):
     latent_semantic_analysis_matrix = normalize(turncated_singular_value_decomposition.fit_transform(word_matrix))
     return latent_semantic_analysis_matrix, turncated_singular_value_decomposition
 
-e5_model = SentenceTransformer("./local_e5_model")
-INDEX = {}
 
-for condition, column in [("unnormalized", "cleaned_text"), ("normalized", "converted_text")]:
-    column_text = Review_Dataframe[column].fillna("").tolist()
-
-    # Creating Word n-gram TF-IDF matrix for the selected column of text data
-    word_matrix, word_vectorizer = TF_IDF_n_gram_matrix(column_text, analyzer="word", ngram_range=(1, 2), show_results=False)
-    # Creating Character n-gram TF-IDF matrix for the same column of text data
-    character_matrix, character_vectorizer = TF_IDF_n_gram_matrix(column_text, analyzer="char_wb", ngram_range=(3, 5), show_results=False)
-    # Performing Latent Semantic Analysis (LSA) on the word matrix to reduce dimensionality and capture latent semantic structures
-    latent_semantic_analysis_matrix, turncated_singular_value_decomposition = latent_semantic_analysis(word_matrix, n_components=SVD_COMPONENTS, random_state=RANDOM_SEED)
-
-    # The E5 model is a multilingual sentence embedding model that can encode text into dense vector representations. 
-    # It is designed to capture semantic meaning across multiple languages, making it suitable for cross-lingual tasks. 
-    # In this code, we are using the E5 model to generate embeddings for the text data in the specified column (either "cleaned_text" or "converted_text") of the Review_Dataframe.
-    # The embeddings are normalized and saved as a NumPy array for later use in retrieval tasks.
-    multilingual_E5_base = e5_model.encode(
-        [f"passage: {text}" for text in column_text],
-        normalize_embeddings=True,
-        show_progress_bar=True
-    )
-    numpy.save(f"Multilingual_E5_base_{condition}_embeddings.npy", multilingual_E5_base)
-
-    INDEX[condition] = {
-        "word_vectorizer": word_vectorizer, "word_matrix": word_matrix,
-        "character_vectorizer": character_vectorizer, "character_matrix": character_matrix,
-        "turncated_singular_value_decomposition": turncated_singular_value_decomposition, "latent_semantic_analysis_matrix": latent_semantic_analysis_matrix,
-        "multilingual_E5_base": multilingual_E5_base
-    }
-    print(f"[{condition}] Indexed {len(column_text)} reviews across all 4 methods.")
-
-# ==============================================================================
-# TASK 11: CALLABLE SEARCH FUNCTION FOR MUBASSIR'S COLAB DEMO
-# ==============================================================================
-def search_reviews(query: str, method: str = "multilingual_E5_base"|"word_TF-IDF"|"character_TF-IDF"|"latent_Semantic_Analysis", normalized: bool = True, top_k: int = 10) -> pandas.DataFrame:
+def search_reviews(Review_Dataframe, INDEX, e5_model, query: str, method, number_of_results, normalized: bool = True) -> pandas.DataFrame:
     """
     Search wireless earbuds reviews across 8 configurations.
     - method: 'word_TF-IDF', 'character_TF-IDF', 'latent_Semantic_Analysis', or 'multilingual_E5_base'
@@ -290,7 +212,7 @@ def search_reviews(query: str, method: str = "multilingual_E5_base"|"word_TF-IDF
     processed_query = ""
     if normalized:
         condition = "normalized"
-        processed_query = convert_banglish_to_bangla_text(query)
+        processed_query = convert_banglish_to_bangla_text(query, BANGLISH_TO_BANGLA, PROTECTED_ENGLISH)
     else:
         condition = "unnormalized"
         processed_query = clean_text(query)
@@ -314,95 +236,157 @@ def search_reviews(query: str, method: str = "multilingual_E5_base"|"word_TF-IDF
         raise ValueError(f"Unsupported method '{method}'. Choose from: word_TF-IDF, character_TF-IDF, latent_Semantic_Analysis, multilingual_E5_base.")
     time_elapsed = time.perf_counter() - search_start_time
 
-    # top_idx = numpy.argsort(scores)[::-1][:top_k]
-    # return pandas.DataFrame({
-    #     "rank": range(1, top_k + 1),
-    #     "review_id": Review_Dataframe.iloc[top_idx]["review_id"].values,
-    #     "source_type": Review_Dataframe.iloc[top_idx]["source_type"].values,
-    #     "rating": Review_Dataframe.iloc[top_idx]["rating"].values,
-    #     "original_text": Review_Dataframe.iloc[top_idx]["original_text"].values,
-    #     "processed_text": Review_Dataframe.iloc[top_idx]["converted_text" if normalized else "cleaned_text"].values,
-    #     "score": numpy.round(scores[top_idx], 6),
-    #     "elapsed_time": round(time_elapsed, 6)
-    # })
+    search_query_results_index = numpy.argsort(scores)[::-1][:number_of_results]
 
-# # ==============================================================================
-# # TASK 12: BENCHMARK COMPLAINT QUERIES (BANGLA, BANGLISH, ENGLISH)
-# # ==============================================================================
-# queries_data = [
-#     {"intent_id": "INT-01", "intent": "Short battery backup", "query_id": "Q01_bn", "lang": "Bangla", "query_text": "চার্জ বেশিক্ষণ থাকে না"},
-#     {"intent_id": "INT-01", "intent": "Short battery backup", "query_id": "Q01_bl", "lang": "Banglish", "query_text": "charge beshikkhon thake na"},
-#     {"intent_id": "INT-01", "intent": "Short battery backup", "query_id": "Q01_en", "lang": "English", "query_text": "battery backup is very short"},
+    return pandas.DataFrame(
+        {
+        "rank": range(1, number_of_results + 1),
+        "review_id": Review_Dataframe.iloc[search_query_results_index]["review_id"].values,
+        "source_type": Review_Dataframe.iloc[search_query_results_index]["source_type"].values,
+        "rating": Review_Dataframe.iloc[search_query_results_index]["rating"].values,
+        "original_text": Review_Dataframe.iloc[search_query_results_index]["original_text"].values,
+        "processed_text": Review_Dataframe.iloc[search_query_results_index]["converted_text" if normalized else "cleaned_text"].values,
+        "score": numpy.round(scores[search_query_results_index], 6),
+        "elapsed_time": round(time_elapsed, 6)
+        }
+    )
 
-#     {"intent_id": "INT-02", "intent": "One side not working", "query_id": "Q02_bn", "lang": "Bangla", "query_text": "এক পাশের ইয়ারবাড কাজ করে না"},
-#     {"intent_id": "INT-02", "intent": "One side not working", "query_id": "Q02_bl", "lang": "Banglish", "query_text": "ek side er earbud kaj kore na"},
-#     {"intent_id": "INT-02", "intent": "One side not working", "query_id": "Q02_en", "lang": "English", "query_text": "one side earbud not working"},
 
-#     {"intent_id": "INT-03", "intent": "Bad microphone / call noise", "query_id": "Q03_bn", "lang": "Bangla", "query_text": "কথা বলার সময় মাইকে নয়েজ আসে"},
-#     {"intent_id": "INT-03", "intent": "Bad microphone / call noise", "query_id": "Q03_bl", "lang": "Banglish", "query_text": "call e kotha bolar somoy mic e noise ashe"},
-#     {"intent_id": "INT-03", "intent": "Bad microphone / call noise", "query_id": "Q03_en", "lang": "English", "query_text": "microphone quality is bad during calls"},
 
-#     {"intent_id": "INT-04", "intent": "Ear pain / uncomfortable fit", "query_id": "Q04_bn", "lang": "Bangla", "query_text": "কানে লাগালে ব্যথা করে"},
-#     {"intent_id": "INT-04", "intent": "Ear pain / uncomfortable fit", "query_id": "Q04_bl", "lang": "Banglish", "query_text": "kane lagale byatha kore"},
-#     {"intent_id": "INT-04", "intent": "Ear pain / uncomfortable fit", "query_id": "Q04_en", "lang": "English", "query_text": "hurts my ear after wearing"},
+def query(INDEX, Review_Dataframe, e5_model, number_of_results: int = 10, is_Benchmark: bool = True):
+    '''
 
-#     {"intent_id": "INT-05", "intent": "Fake / copy product", "query_id": "Q05_bn", "lang": "Bangla", "query_text": "অরিজিনাল না কপি প্রোডাক্ট দিয়েছে"},
-#     {"intent_id": "INT-05", "intent": "Fake / copy product", "query_id": "Q05_bl", "lang": "Banglish", "query_text": "original na copy product dise"},
-#     {"intent_id": "INT-05", "intent": "Fake / copy product", "query_id": "Q05_en", "lang": "English", "query_text": "fake copy product not authentic"},
+    '''
+    if is_Benchmark:
+        queries_dataframe = pandas.DataFrame(queries_data)
+        for row_index, query_row in queries_dataframe.iterrows():
+            for method in ['word_TF-IDF', 'character_TF-IDF', 'latent_Semantic_Analysis', 'multilingual_E5_base']:
+                for normalized_flag in [False, True]:
+                    results = search_reviews(Review_Dataframe, INDEX, e5_model, query_row["query_text"], method=method, number_of_results = number_of_results, normalized=normalized_flag, )
+                    results["query_id"] = query_row["query_id"]
+                    results["method"] = method
+                    results["text_condition"] = "normalized" if normalized_flag else "unnormalized"
+                    print(f"All queries found with {method} for query : {query_row["query_text"]}")
+                    print(results)
+                    print()
+                    print()
+                    print()
+    else:
+        query = input("Query = ")
+        for method in ['word_TF-IDF', 'character_TF-IDF', 'latent_Semantic_Analysis', 'multilingual_E5_base']:
+            for normalized_flag in [False, True]:
+                results = search_reviews(Review_Dataframe, INDEX, e5_model, query, method=method, number_of_results = number_of_results, normalized=normalized_flag)
+                results["method"] = method
+                results["text_condition"] = "normalized" if normalized_flag else "unnormalized"
+                print(f"All queries found with {method} for query : {query}")
+                print(results)
+                print()
+                print()
+                print()
 
-#     {"intent_id": "INT-06", "intent": "Bluetooth disconnect / pairing issue", "query_id": "Q06_bn", "lang": "Bangla", "query_text": "ব্লুটুথ কানেক্ট হয় না বারবার ডিসকানেক্ট হয়"},
-#     {"intent_id": "INT-06", "intent": "Bluetooth disconnect / pairing issue", "query_id": "Q06_bl", "lang": "Banglish", "query_text": "bluetooth connect hoy na disconnect hoye jay"},
-#     {"intent_id": "INT-06", "intent": "Bluetooth disconnect / pairing issue", "query_id": "Q06_en", "lang": "English", "query_text": "bluetooth connection keeps disconnecting"},
 
-#     {"intent_id": "INT-07", "intent": "Damaged / broken box or item", "query_id": "Q07_bn", "lang": "Bangla", "query_text": "ভাঙা বা নষ্ট প্রোডাক্ট পাঠিয়েছে"},
-#     {"intent_id": "INT-07", "intent": "Damaged / broken box or item", "query_id": "Q07_bl", "lang": "Banglish", "query_text": "vanga ba nosto product pathaise"},
-#     {"intent_id": "INT-07", "intent": "Damaged / broken box or item", "query_id": "Q07_en", "lang": "English", "query_text": "received damaged or broken product"},
+def main():
 
-#     {"intent_id": "INT-08", "intent": "Low sound / bad bass quality", "query_id": "Q08_bn", "lang": "Bangla", "query_text": "সাউন্ড খুব কম আর বেস একদমই ভালো না"},
-#     {"intent_id": "INT-08", "intent": "Low sound / bad bass quality", "query_id": "Q08_bl", "lang": "Banglish", "query_text": "sound khub kom ar bass ekdom valo na"},
-#     {"intent_id": "INT-08", "intent": "Low sound / bad bass quality", "query_id": "Q08_en", "lang": "English", "query_text": "sound volume is very low and poor bass"}
-# ]
-# queries_df = pandas.DataFrame(queries_data)
-# queries_df.to_csv("complaint_queries_benchmark.csv", index=False, encoding="utf-8-sig")
+    #############################
+    '''
+    MUST READ
+    if you do have the files
+    - Earbuds_converted_and_cleaned.xlsx
+    - retrieval_index.joblib
 
-# # ==============================================================================
-# # TASK 9 & TASK 10: EXPORT 8-CONFIG RANKINGS & REPRODUCIBILITY CONFIG
-# # ==============================================================================
-# all_rankings = []
-# for _, qrow in queries_df.iterrows():
-#     for method in ["word_tfidf", "char_tfidf", "lsi", "e5"]:
-#         for norm_flag in [False, True]:
-#             res = search_reviews(qrow["query_text"], method=method, normalized=norm_flag, top_k=10)
-#             res["query_id"] = qrow["query_id"]
-#             res["method"] = method
-#             res["text_condition"] = "normalized" if norm_flag else "unnormalized"
-#             all_rankings.append(
-#                 res[["query_id", "method", "text_condition", "rank", "review_id", "score", "elapsed_time"]]
-#             )
+    Run the dammn thing first
 
-# final_rankings_df = pandas.concat(all_rankings, ignore_index=True)
-# final_rankings_df.to_csv("final_8config_rankings.csv", index=False, encoding="utf-8-sig")
+    if you do have the files then comment out the part ive mentioned to comment out
+    '''
+    #############################
 
-# config = {
-#     "project": "CSE417 Bangla-Banglish Product Complaint Retrieval",
-#     "author": "Yeahia Ibne Rafiq (2431059)",
-#     "corpus_file": CORPUS_PATH,
-#     "corpus_rows": int(len(df)),
-#     "source_split": df["source_type"].value_counts().to_dict(),
-#     "random_seed": RANDOM_SEED,
-#     "library_versions": {
-#         "pandas": pandas.__version__,
-#         "numpy": numpy.__version__,
-#         "scikit_learn": sklearn.__version__
-#     },
-#     "models": {
-#         "word_tfidf": {"analyzer": "word", "ngram_range": [1, 2], "token_pattern": "(?u)\\b\\w+\\b"},
-#         "char_tfidf": {"analyzer": "char_wb", "ngram_range": [3, 5]},
-#         "lsi": {"base": "word_tfidf", "n_components": SVD_COMPONENTS, "random_state": RANDOM_SEED, "l2_normalized": True},
-#         "multilingual_e5": {"checkpoint": E5_MODEL_NAME, "passage_prefix": "passage: ", "query_prefix": "query: ", "normalize_embeddings": True}
-#     }
-# }
-# with open("reproducibility_config.json", "w", encoding="utf-8") as f:
-#     json.dump(config, f, indent=2, ensure_ascii=False)
+    ##############################################################################################################################################################################
+    '''Comment out'''
 
-# print("Pipeline complete! Exported all CSV, NPY, and JSON deliverables.")
+    # Review_Dataframe = pandas.read_excel(CORPUS_PATH, sheet_name=SHEET_NAME)
+    # if len(Review_Dataframe) != 3990:
+    #     print(f"Expected 3990 rows, found {len(Review_Dataframe)}")
+        
+    # if Review_Dataframe["review_id"].nunique() != 3990:
+    #     print("Duplicate review_id values found")
+        
+    # if Review_Dataframe["review_text"].isna().sum() != 0:
+    #     print("Null review_text values found")
+
+    # # Keep original review text untouched for display
+    # Review_Dataframe["original_text"] = Review_Dataframe["review_text"]
+
+    # Review_Dataframe["cleaned_text"] = Review_Dataframe["original_text"].apply(clean_text)
+    # Review_Dataframe["converted_text"] = Review_Dataframe["original_text"].apply(lambda x: convert_banglish_to_bangla_text(x, BANGLISH_TO_BANGLA, PROTECTED_ENGLISH))
+
+    # Review_Dataframe.to_excel("Earbuds_converted_and_cleaned.xlsx", sheet_name="Earbuds_converted_and_cleaned", index=False)
+    ##############################################################################################################################################################################
+    Review_Dataframe = pandas.read_excel("Earbuds_converted_and_cleaned.xlsx", sheet_name="Earbuds_converted_and_cleaned")
+
+    e5_model = SentenceTransformer("./local_e5_model")
+    INDEX = {}
+
+    ##############################################################################################################################################################################
+    '''Comment out'''
+    
+    # for condition, column in [("unnormalized", "cleaned_text"), ("normalized", "converted_text")]:
+    #     column_text = Review_Dataframe[column].fillna("").tolist()
+
+    #     # Creating Word n-gram TF-IDF matrix for the selected column of text data
+    #     word_matrix, word_vectorizer = TF_IDF_n_gram_matrix(
+    #         column_text, analyzer="word", ngram_range=(1, 2), show_results=False
+    #     )
+
+    #     # Creating Character n-gram TF-IDF matrix for the same column of text data
+    #     character_matrix, character_vectorizer = TF_IDF_n_gram_matrix(
+    #         column_text, analyzer="char_wb", ngram_range=(3, 5), show_results=False
+    #     )
+
+    #     # Performing Latent Semantic Analysis (LSA) on the word matrix to reduce dimensionality and capture latent semantic structures
+    #     latent_semantic_analysis_matrix, turncated_singular_value_decomposition = latent_semantic_analysis(
+    #         word_matrix, n_components=SVD_COMPONENTS, random_state=RANDOM_SEED
+    #     )
+
+    #     # The E5 model is a multilingual sentence embedding model that can encode text into dense vector representations. 
+    #     # It is designed to capture semantic meaning across multiple languages, making it suitable for cross-lingual tasks. 
+    #     # In this code, we are using the E5 model to generate embeddings for the text data in the specified column (either "cleaned_text" or "converted_text") of the Review_Dataframe.
+    #     # The embeddings are normalized and saved as a NumPy array for later use in retrieval tasks.
+    #     multilingual_E5_base_embeddings = e5_model.encode(
+    #         [f"passage: {text}" for text in column_text],
+    #         normalize_embeddings=True,
+    #         show_progress_bar=True
+    #     )
+
+    #     INDEX[condition] = {
+    #         "word_vectorizer": word_vectorizer,
+    #         "word_matrix": word_matrix,
+    #         "character_vectorizer": character_vectorizer,
+    #         "character_matrix": character_matrix,
+    #         "turncated_singular_value_decomposition": turncated_singular_value_decomposition,
+    #         "latent_semantic_analysis_matrix": latent_semantic_analysis_matrix,
+    #         "multilingual_E5_base": multilingual_E5_base_embeddings,
+    #     }
+
+    # # Save the entire INDEX dictionary (all 4 methods × 2 conditions) to a single file
+    # joblib.dump(INDEX, "retrieval_index.joblib", compress=3)
+    ##############################################################################################################################################################################
+
+    # loads the INDEX dictionary
+    INDEX = joblib.load("retrieval_index.joblib")
+    Flag = True
+    print("This allows search in 3 types : English, Banglish, Bengali")
+    print("should return the search results")
+    print("you can search either by writing a query yourself, or by using a premade Benchmark query")
+    while Flag:
+        is_manual = input("y = if you want to search yourself, n = if you want to use premade benchmark query : ")
+        number_of_results = int(input("Number of results you want to see = "))
+
+        if is_manual == "y":
+            query(INDEX, Review_Dataframe, e5_model, number_of_results, False)
+        else:
+            query(INDEX, Review_Dataframe, e5_model, number_of_results)
+        repeat = input("Want to search again(y/n) = ")
+        if repeat == "n":
+            Flag = False
+
+main()
