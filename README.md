@@ -13,3 +13,5 @@ python -m venv venv
 .\venv\Scripts\activate
 pip install --upgrade pip
 pip install -r requirements.txt
+
+- Make sure to read the "main()" function from search.py
