@@ -212,11 +212,11 @@ def latent_semantic_analysis(word_matrix, n_components, random_state):
 def search_reviews(Review_Dataframe, INDEX, e5_model, query: str, method, number_of_results, normalized: bool = True) -> pandas.DataFrame:
     """
     Search wireless earbuds reviews across 8 configurations.
-    - method: 'word_TF-IDF', 'character_TF-IDF', 'latent_Semantic_Analysis', or 'multilingual_E5_base'
+    - method: 'word_TF-IDF', 'character_TF-IDF', 'latent_Semantic_Analysis', or 'multilingual_E5_small'
     - normalized: False -> unnormalized (cleaned_text), True -> normalized (converted_text)
     """
-    condition = ""
-    processed_query = ""
+    maximum_number_of_results = len(Review_Dataframe)
+    number_of_results = max(1, min(int(number_of_results), maximum_number_of_results))
     if normalized:
         condition = "normalized"
         processed_query = convert_banglish_to_bangla_text(query, BANGLISH_TO_BANGLA, PROTECTED_ENGLISH)
@@ -236,15 +236,29 @@ def search_reviews(Review_Dataframe, INDEX, e5_model, query: str, method, number
     elif method == "latent_Semantic_Analysis":
         LSA_TruncatedSVD_query = normalize(vectorizer_and_matrix["turncated_singular_value_decomposition"].transform(vectorizer_and_matrix["word_vectorizer"].transform([processed_query])))
         scores = cosine_similarity(LSA_TruncatedSVD_query, vectorizer_and_matrix["latent_semantic_analysis_matrix"]).flatten()
-    elif method == "multilingual_E5_base":
+    elif method == "multilingual_E5_small":
         E5_embedded_query = e5_model.encode([f"query: {processed_query}"], normalize_embeddings=True)
-        scores = (E5_embedded_query @ vectorizer_and_matrix["multilingual_E5_base"].T).flatten()
+        scores = (E5_embedded_query @ vectorizer_and_matrix["multilingual_E5_small"].T).flatten()
     else:
-        raise ValueError(f"Unsupported method '{method}'. Choose from: word_TF-IDF, character_TF-IDF, latent_Semantic_Analysis, multilingual_E5_base.")
+        raise ValueError(f"Unsupported method '{method}'. Choose from: word_TF-IDF, character_TF-IDF, latent_Semantic_Analysis, multilingual_E5_small.")
     time_elapsed = time.perf_counter() - search_start_time
 
     search_query_results_index = numpy.argsort(scores)[::-1][:number_of_results]
 
+    # Edge case: If max score is <= 0 (no lexical match found)
+    if numpy.max(scores) <= 0:
+        return pandas.DataFrame({
+            "rank": [1],
+            "review_id": ["N/A"],
+            "source_type": ["N/A"],
+            "rating": [None],
+            "original_text": ["No match found"],
+            "processed_text": ["No match found"],
+            "score": [0.0],
+            "elapsed_time": [round(time_elapsed, 6)]
+        })
+
+    search_query_results_index = numpy.argsort(scores)[::-1][:number_of_results]
     return pandas.DataFrame(
         {
         "rank": range(1, number_of_results + 1),
@@ -268,32 +282,41 @@ def query(INDEX, Review_Dataframe, e5_model, number_of_results: int = 10, is_Ben
     if is_Benchmark:
         queries_dataframe = pandas.DataFrame(queries_data)
         for row_index, query_row in queries_dataframe.iterrows():
-            for method in ['word_TF-IDF', 'character_TF-IDF', 'latent_Semantic_Analysis', 'multilingual_E5_base']:
+            for method in ['word_TF-IDF', 'character_TF-IDF', 'latent_Semantic_Analysis', 'multilingual_E5_small']:
                 for normalized_flag in [False, True]:
                     results = search_reviews(Review_Dataframe, INDEX, e5_model, query_row["query_text"], method=method, number_of_results = number_of_results, normalized=normalized_flag, )
+                    results["intent_id"] = query_row["intent_id"]
                     results["query_id"] = query_row["query_id"]
+                    results["lang"] = query_row["lang"]
                     results["method"] = method
                     results["text_condition"] = "normalized" if normalized_flag else "unnormalized"
                     All_results = pandas.concat([All_results, results], ignore_index=True)
                     print(f"All queries found with {method} for query : {query_row["query_text"]}")
-                    print(results)
-                    print()
-                    print()
-                    print()
+                    # print(results)
+                    # print()
+                    # print()
+                    # print()
+        reordered_columns = [
+            "intent_id", "query_id", "lang", "method", "text_condition",
+            "rank", "review_id", "score", "rating", "source_type",
+            "original_text", "processed_text", "elapsed_time"
+        ]
+        All_results = All_results[reordered_columns]
     else:
         query = input("Query = ")
-        for method in ['word_TF-IDF', 'character_TF-IDF', 'latent_Semantic_Analysis', 'multilingual_E5_base']:
+        for method in ['word_TF-IDF', 'character_TF-IDF', 'latent_Semantic_Analysis', 'multilingual_E5_small']:
             for normalized_flag in [False, True]:
                 results = search_reviews(Review_Dataframe, INDEX, e5_model, query, method=method, number_of_results = number_of_results, normalized=normalized_flag)
                 results["method"] = method
                 results["text_condition"] = "normalized" if normalized_flag else "unnormalized"
                 All_results = pandas.concat([All_results, results], ignore_index=True)
                 print(f"All queries found with {method} for query : {query}")
-                print(results)
-                print()
-                print()
-                print()
+                # print(results)
+                # print()
+                # print()
+                # print()
     All_results.to_excel("Query_results.xlsx", sheet_name="Query_results", index=False)
+
 
 
 def main():
