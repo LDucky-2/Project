@@ -184,7 +184,14 @@ def TF_IDF_n_gram_matrix(texts: list[str], analyzer, ngram_range, show_results: 
     '''
     Generates a TF-IDF matrix for the given texts using the specified analyzer and n-gram range. Basically converts the text data into a numerical representation that captures the importance of words or character sequences in the corpus.
     '''
-    vectorizer = TfidfVectorizer(analyzer=analyzer, ngram_range=ngram_range)
+    if analyzer == "word":
+        vectorizer = TfidfVectorizer(
+            analyzer=analyzer,
+            ngram_range=ngram_range,
+            token_pattern=r"[\u0980-\u09FF]+|[a-z0-9]+"
+        )
+    else:
+        vectorizer = TfidfVectorizer(analyzer=analyzer, ngram_range=ngram_range)
     matrix = vectorizer.fit_transform(texts)
     if show_results:
         print(f"Character n-gram TF-IDF matrix shape: {matrix.shape}")
@@ -257,6 +264,7 @@ def query(INDEX, Review_Dataframe, e5_model, number_of_results: int = 10, is_Ben
     '''
 
     '''
+    All_results = pandas.DataFrame()
     if is_Benchmark:
         queries_dataframe = pandas.DataFrame(queries_data)
         for row_index, query_row in queries_dataframe.iterrows():
@@ -266,6 +274,7 @@ def query(INDEX, Review_Dataframe, e5_model, number_of_results: int = 10, is_Ben
                     results["query_id"] = query_row["query_id"]
                     results["method"] = method
                     results["text_condition"] = "normalized" if normalized_flag else "unnormalized"
+                    All_results = pandas.concat([All_results, results], ignore_index=True)
                     print(f"All queries found with {method} for query : {query_row["query_text"]}")
                     print(results)
                     print()
@@ -278,11 +287,13 @@ def query(INDEX, Review_Dataframe, e5_model, number_of_results: int = 10, is_Ben
                 results = search_reviews(Review_Dataframe, INDEX, e5_model, query, method=method, number_of_results = number_of_results, normalized=normalized_flag)
                 results["method"] = method
                 results["text_condition"] = "normalized" if normalized_flag else "unnormalized"
+                All_results = pandas.concat([All_results, results], ignore_index=True)
                 print(f"All queries found with {method} for query : {query}")
                 print(results)
                 print()
                 print()
                 print()
+    All_results.to_excel("Query_results.xlsx", sheet_name="Query_results", index=False)
 
 
 def main():
