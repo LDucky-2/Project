@@ -1,7 +1,7 @@
 # Project Setup & Execution Guide
 
 Follow the steps below to set up the environment, download the required model weights, and run the retrieval pipeline.
-
+- Make sure to read the "main()" function from search.py
 ---
 
 ## 1. Create a Virtual Environment & Install Dependencies
@@ -14,4 +14,3 @@ python -m venv venv
 pip install --upgrade pip
 pip install -r requirements.txt
 
-- Make sure to read the "main()" function from search.py
